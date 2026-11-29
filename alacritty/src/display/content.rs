@@ -272,10 +272,7 @@ impl RenderableCell {
             Self::compute_cell_rgb(&mut fg, &mut bg, &mut bg_alpha, config_fg, config_bg);
         }
 
-        // Apply transparency to all renderable cells if `transparent_background_colors` is set
-        if bg_alpha > 0. && content.config.colors.transparent_background_colors {
-            bg_alpha = content.config.window_opacity();
-        }
+        let (bg, bg_alpha) = Self::final_bg(content.config, bg, bg_alpha);
 
         // Convert cell point to viewport position.
         let cell_point = cell.point;
@@ -296,6 +293,32 @@ impl RenderableCell {
         });
 
         RenderableCell { flags, character, bg_alpha, point, fg, bg, underline, extra }
+    }
+
+    /// Apply `background_opacity_colors` to a cell's final, shown background color and alpha.
+    ///
+    /// The default background (alpha `0`) is left alone. Listed colors are drawn as their
+    /// override color, if any, with their own opacity, falling back to
+    /// `default_background_opacity`, then opaque. Everything else follows
+    /// `transparent_background_colors`.
+    fn final_bg(config: &UiConfig, bg: Rgb, bg_alpha: f32) -> (Rgb, f32) {
+        if bg_alpha == 0. {
+            return (bg, bg_alpha);
+        }
+
+        let colors = &config.colors;
+        // ponytail: linear scan, the list is a handful of entries.
+        match colors.background_opacity_colors.iter().find(|entry| entry.color == bg) {
+            Some(entry) => {
+                let alpha = entry
+                    .opacity
+                    .or(colors.default_background_opacity)
+                    .map_or(1., |opacity| opacity.as_f32());
+                (entry.override_color.unwrap_or(bg), alpha)
+            },
+            None if colors.transparent_background_colors => (bg, config.window_opacity()),
+            None => (bg, bg_alpha),
+        }
     }
 
     /// Check if cell contains any renderable content.
@@ -548,5 +571,69 @@ impl Deref for HintMatches<'_> {
 
     fn deref(&self) -> &Self::Target {
         self.matches.deref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::config::color::BackgroundOpacityColor;
+    use crate::config::ui_config::Percentage;
+
+    const LISTED: Rgb = Rgb::new(0x1e, 0x1a, 0x2e);
+    const LISTED_NO_OPACITY: Rgb = Rgb::new(0xff, 0xff, 0xff);
+    const OTHER: Rgb = Rgb::new(0x11, 0x22, 0x33);
+    const KEY: Rgb = Rgb::new(0x00, 0x00, 0x01);
+    const SHOWN: Rgb = Rgb::new(0xff, 0x88, 0x00);
+
+    fn config(transparent: bool, default: Option<f32>) -> UiConfig {
+        let mut config = UiConfig::default();
+        config.window.opacity = Percentage::new(0.8);
+        config.colors.transparent_background_colors = transparent;
+        config.colors.default_background_opacity = default.map(Percentage::new);
+        config.colors.background_opacity_colors = vec![
+            BackgroundOpacityColor {
+                color: LISTED,
+                opacity: Some(Percentage::new(0.5)),
+                override_color: None,
+            },
+            BackgroundOpacityColor {
+                color: LISTED_NO_OPACITY,
+                opacity: None,
+                override_color: None,
+            },
+            BackgroundOpacityColor {
+                color: KEY,
+                opacity: Some(Percentage::new(0.7)),
+                override_color: Some(SHOWN),
+            },
+        ];
+        config
+    }
+
+    #[test]
+    fn final_bg() {
+        for transparent in [false, true] {
+            for default in [None, Some(0.3)] {
+                let config = config(transparent, default);
+                let bg = |bg, bg_alpha| RenderableCell::final_bg(&config, bg, bg_alpha);
+
+                // Listed opacity overrides the default and the switch.
+                assert_eq!(bg(LISTED, 1.), (LISTED, 0.5));
+
+                // Listed without opacity: the default, else opaque.
+                assert_eq!(bg(LISTED_NO_OPACITY, 1.), (LISTED_NO_OPACITY, default.unwrap_or(1.)));
+
+                // Override replaces the drawn colour.
+                assert_eq!(bg(KEY, 1.), (SHOWN, 0.7));
+
+                // Unlisted colour behaves as before.
+                assert_eq!(bg(OTHER, 1.), (OTHER, if transparent { 0.8 } else { 1. }));
+
+                // Default background ignores the list, override included.
+                assert_eq!(bg(KEY, 0.), (KEY, 0.));
+            }
+        }
     }
 }

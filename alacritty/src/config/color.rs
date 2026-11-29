@@ -3,9 +3,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use alacritty_config_derive::ConfigDeserialize;
 
+use crate::config::ui_config::Percentage;
 use crate::display::color::{CellRgb, Rgb};
 
-#[derive(ConfigDeserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(ConfigDeserialize, Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Colors {
     pub primary: PrimaryColors,
     pub cursor: InvertedCellColors,
@@ -19,6 +20,8 @@ pub struct Colors {
     pub line_indicator: LineIndicatorColors,
     pub hints: HintColors,
     pub transparent_background_colors: bool,
+    pub background_opacity_colors: Vec<BackgroundOpacityColor>,
+    pub default_background_opacity: Option<Percentage>,
     pub draw_bold_text_with_bright_colors: bool,
     footer_bar: BarColors,
 }
@@ -73,6 +76,16 @@ impl Default for HintEndColors {
             background: CellRgb::Rgb(Rgb::new(0xac, 0x42, 0x42)),
         }
     }
+}
+
+#[derive(Deserialize, Serialize, Copy, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BackgroundOpacityColor {
+    pub color: Rgb,
+    pub opacity: Option<Percentage>,
+    /// Color to draw instead of `color`.
+    #[serde(rename = "override")]
+    pub override_color: Option<Rgb>,
 }
 
 #[derive(Deserialize, Serialize, Copy, Clone, Default, Debug, PartialEq, Eq)]
@@ -268,5 +281,56 @@ impl Default for DimColors {
             cyan: Rgb::new(0x4d, 0x77, 0x70),
             white: Rgb::new(0x8e, 0x8e, 0x8e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::config::UiConfig;
+
+    use super::*;
+
+    #[test]
+    fn background_opacity_colors() {
+        let config: UiConfig = toml::from_str(
+            r##"
+            [window]
+            opacity = 0.8
+
+            [colors]
+            transparent_background_colors = false
+            default_background_opacity = 0.4
+            background_opacity_colors = [
+              { color = "#1e1a2e", opacity = 0.5 },
+              { color = "#000000", opacity = 7.0 },
+              { color = "#ffffff" },
+              { color = "#000001", override = "#ff8800" },
+            ]
+            "##,
+        )
+        .unwrap();
+        let list = &config.colors.background_opacity_colors;
+        assert_eq!(config.colors.default_background_opacity, Some(Percentage::new(0.4)));
+        assert_eq!(list[0].color, Rgb::new(0x1e, 0x1a, 0x2e));
+        assert_eq!(list[0].opacity, Some(Percentage::new(0.5)));
+        // Out of range is clamped, like `window.opacity`.
+        assert_eq!(list[1].opacity, Some(Percentage::new(1.0)));
+        // Opacity is optional.
+        assert_eq!(list[2].opacity, None);
+        // Override is optional.
+        assert_eq!(list[0].override_color, None);
+        assert_eq!(list[3].override_color, Some(Rgb::new(0xff, 0x88, 0x00)));
+
+        // Missing options.
+        let config: UiConfig = toml::from_str("").unwrap();
+        assert!(config.colors.background_opacity_colors.is_empty());
+        assert_eq!(config.colors.default_background_opacity, None);
+
+        // Bad color is reported and the field falls back to its default.
+        let config: UiConfig = toml::from_str(
+            r#"colors.background_opacity_colors = [{ color = "nope", opacity = 0.5 }]"#,
+        )
+        .unwrap();
+        assert!(config.colors.background_opacity_colors.is_empty());
     }
 }

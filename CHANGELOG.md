@@ -15,6 +15,11 @@ Notable changes to the `alacritty_terminal` crate are documented in its
 - Fixed `alacritty-escapes(7)` manpage missing from macOS install
 - Added the `Open Alacritty here` entry to the right-click context menu for folders on Windows
 
+### Added
+
+- Options `colors.background_opacity_colors` and `colors.default_background_opacity` to set the
+  opacity of specific background colors
+
 ### Fixed
 
 - Spurious "Failed to set new owner of XCB selection" warnings on X11

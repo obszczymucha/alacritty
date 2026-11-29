@@ -486,6 +486,26 @@ Colors are specified using their hexadecimal values with a _#_ prefix: _#RRGGBB_
 
 	Default: _false_
 
+*background_opacity_colors* = [{ color = _"<string>"_, opacity = _<float>_, override = _"<string>"_ },]
+
+	Cells whose final background is one of these colors are drawn with the
+	given opacity (_0.0_ to _1.0_), regardless of
+	_transparent_background_colors_. _opacity_ is optional: when omitted,
+	_default_background_opacity_ is used, and when that is unset too, the color
+	is opaque. _override_ is optional too: when set, matching cells are drawn
+	in that color instead of _color_. Colors must match exactly and are compared after inverse video
+	and selection colors are applied. The default background always uses
+	_window.opacity_.
+
+	Default: _[]_
+
+*default_background_opacity* = _<float>_
+
+	Opacity (_0.0_ to _1.0_) for _background_opacity_colors_ entries that don't
+	set their own. It has no effect on other colors.
+
+	Default: _None_
+
 *draw_bold_text_with_bright_colors* = _true_ | _false_
 
 	When _true_, bold text is drawn using the bright color variants.
